@@ -1,0 +1,35 @@
+# ============================================
+# SubRosa ecosystem.
+#
+# No service is defined here: each repository owns the production docker-compose.yml
+# next to its code, and this file assembles them.
+#
+# Every file comes from the "main" branch, which is the latest final release: the CI of
+# each repository publishes a release on every merge to main. Git has no reference to
+# "the latest release" itself, and Compose can only include from a git reference.
+#
+# docker-compose.override.yml holds what links the repositories together.
+# Docker Compose loads it automatically.
+#
+# project_directory gives each repository its own folder in env/: this is where the
+# ".env" of its docker-compose.yml is read from.
+#
+# SubRosa has no web application: the application (Android, Linux, Windows) runs on the
+# devices of the users, and only calls the API.
+# ============================================
+
+name: subrosa
+
+include:
+  # No project_directory here: its ./dynamic folder ships with the repository, so relative
+  # paths must stay relative to it. Only its .env is read from env/.
+  - path: https://github.com/FloRobart/subrosa-proxy.git#main:docker-compose.yml
+    env_file: ./env/proxy/.env
+
+  - path: https://github.com/FloRobart/subrosa-database.git#main:docker-compose.yml
+    project_directory: ./env/database
+
+  - path: https://github.com/FloRobart/subrosa-api.git#main:docker-compose.yml
+    project_directory: ./env/api
+
+  - path: https://github.com/FloRobart/subrosa-vitrine.git#main:docker-compose.yml

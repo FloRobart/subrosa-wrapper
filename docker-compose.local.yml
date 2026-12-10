@@ -1,0 +1,32 @@
+# Overlay for a trial of the production stack on a workstation: replaces Traefik with
+# ports on 127.0.0.1, and the public addresses with local ones. Never used in production.
+
+services:
+  # A profile that is never enabled keeps these services out of the trial
+  traefik:
+    profiles:
+      - disabled
+  traefik-certificates-init:
+    profiles:
+      - disabled
+
+  # Published through subrosa-api-egress-net, its only network with a gateway
+  subrosa-api:
+    ports:
+      - 127.0.0.1:26102:80
+    environment:
+      BASE_URL: http://localhost:26102
+      # Inside the container, "localhost" would be the container itself
+      AUTH_APP_URL: http://host.docker.internal:26001
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+  subrosa-vitrine:
+    ports:
+      - 127.0.0.1:26104:8080
+
+networks:
+  # Docker can only publish a port through a network with a gateway. In production,
+  # this network has none, because only Traefik talks to the vitrine.
+  subrosa-vitrine-net:
+    internal: false
