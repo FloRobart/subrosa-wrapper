@@ -18,6 +18,8 @@ services:
       BASE_URL: http://localhost:26102
       # Inside the container, "localhost" would be the container itself
       AUTH_APP_URL: http://host.docker.internal:26001
+      # The web version of the trial, below: another origin for the browser
+      CORS_ALLOWED_ORIGINS: http://localhost:26103
     extra_hosts:
       - host.docker.internal:host-gateway
 
@@ -25,8 +27,15 @@ services:
     ports:
       - 127.0.0.1:26104:8080
 
+  # Calls the servers named in env/app/.env: the local ones for a trial (see the README)
+  subrosa-app:
+    ports:
+      - 127.0.0.1:26103:8080
+
 networks:
   # Docker can only publish a port through a network with a gateway. In production,
   # this network has none, because only Traefik talks to the vitrine.
   subrosa-vitrine-net:
+    internal: false
+  subrosa-app-net:
     internal: false
