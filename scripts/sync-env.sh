@@ -17,9 +17,9 @@ readonly RELEASE_BRANCH="main"
 readonly API_PUBLIC_URL="https://api.subrosa.florobart.fr"
 readonly AUTH_PUBLIC_URL="https://api.floraccess.florobart.fr"
 
-# SubRosa has no web version: no browser page may call the API. The applications (Android,
-# Linux, Windows) are not browsers, so CORS does not concern them.
-readonly API_ALLOWED_BROWSER_ORIGINS=""
+# Only the page of the web version may call the API from a browser. The applications
+# (Android, Linux, Windows) are not browsers, so CORS does not concern them.
+readonly API_ALLOWED_BROWSER_ORIGINS="https://app.subrosa.florobart.fr"
 
 project_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly project_directory
@@ -74,6 +74,20 @@ configure_api() {
     set_env_value "${env_file}" BASE_URL "${API_PUBLIC_URL}"
     set_env_value "${env_file}" AUTH_APP_URL "${AUTH_PUBLIC_URL}"
     set_env_value "${env_file}" CORS_ALLOWED_ORIGINS "${API_ALLOWED_BROWSER_ORIGINS}"
+}
+
+
+# The web version serves this file to every browser as it is (assets/.env): only public
+# values may go in it
+configure_app() {
+    local env_file="$1"
+
+    set_env_value "${env_file}" AUTH_URL "${AUTH_PUBLIC_URL}"
+    set_env_value "${env_file}" SYNC_URL "${API_PUBLIC_URL}"
+
+    # nginx reads it from its own user: unlike the other .env files, it is not read by
+    # Compose but mounted in the container
+    chmod 644 "${env_file}"
 }
 
 
@@ -134,6 +148,7 @@ cd "${project_directory}"
 sync_env_file proxy subrosa-proxy
 sync_env_file database subrosa-database
 sync_env_file api subrosa-api
+sync_env_file app subrosa-app
 
 ensure_api_database_password
 write_migrations_env

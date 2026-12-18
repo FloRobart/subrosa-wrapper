@@ -1,10 +1,10 @@
 # SubRosa — Wrapper
 
-Ce dépôt lance **tout l'écosystème SubRosa d'un coup** : reverse proxy Traefik, base de données, migrations, API de synchronisation et site vitrine.
+Ce dépôt lance **tout l'écosystème SubRosa d'un coup** : reverse proxy Traefik, base de données, migrations, API de synchronisation, site vitrine et version web de l'application.
 
 Il ne définit aucun service et ne contient aucune version. Chaque dépôt garde son `docker-compose.yml` de production à côté de son code, et le wrapper assemble toujours leur dernière release. Il n'y a donc rien à modifier ici quand un dépôt change.
 
-C'est le même wrapper qu'`econoris-wrapper`, pour un autre serveur : chaque écosystème a son propre Traefik sur les ports 80 et 443. SubRosa n'a pas d'application web : l'application (Android, Linux, Windows) tourne sur les appareils des utilisateurs et n'appelle que l'API.
+C'est le même wrapper qu'`econoris-wrapper`, pour un autre serveur : chaque écosystème a son propre Traefik sur les ports 80 et 443. L'application (Android, Linux, Windows) tourne sur les appareils des utilisateurs et n'appelle que l'API. Sa version web est servie ici comme fichiers statiques : c'est la page, dans le navigateur, qui appelle ensuite l'API.
 
 # Table des matières
 
@@ -59,7 +59,7 @@ Au lancement de `deploy.sh`, dans l'ordre :
 1. **Vérifie `env/`.** Il s'arrête si un `.env` vient d'être créé, si une release demande une nouvelle variable ou si les sauvegardes ne peuvent pas être chiffrées. Rien n'a encore été touché.
 2. **Télécharge les images.**
 3. **Sauvegarde et chiffre la base**, si elle tourne déjà.
-4. **Démarre tout dans l'ordre** : la base, les migrations manquantes, le rôle de l'API, puis l'API. Traefik et la vitrine démarrent en parallèle. Si une migration échoue, l'API n'est pas mise à jour et le script s'arrête en erreur.
+4. **Démarre tout dans l'ordre** : la base, les migrations manquantes, le rôle de l'API, puis l'API. Traefik, la vitrine et la version web démarrent en parallèle. Si une migration échoue, l'API n'est pas mise à jour et le script s'arrête en erreur.
 
 # Réseaux
 
@@ -70,6 +70,7 @@ Compose crée tous les réseaux au démarrage : il n'y a rien à préparer. Un s
 | `traefik-net` | Oui, IPv6 compris | Traefik | Ports 80 et 443, certificats Let's Encrypt |
 | `subrosa-api-net` | Non | Traefik, API | Requêtes vers l'API |
 | `subrosa-vitrine-net` | Non | Traefik, vitrine | Requêtes vers la vitrine |
+| `subrosa-app-net` | Non | Traefik, version web | Requêtes vers la version web |
 | `subrosa-database-net` | Non | API, base, migrations, rôle de l'API | Accès à la base |
 | `subrosa-api-egress-net` | Oui | API | Appels à Floraccess |
 
@@ -77,7 +78,7 @@ Ce que cela garantit :
 
 - **Les services exposés ne peuvent pas se joindre entre eux.** Seul Traefik les atteint, et chacun avec son propre réseau.
 - **Seuls l'API, les migrations et le service qui crée le rôle de l'API atteignent la base.** Traefik ne la voit pas.
-- **La base et la vitrine n'ont aucun accès à Internet.** Une image compromise ne peut rien envoyer dehors.
+- **La base, la vitrine et la version web n'ont aucun accès à Internet.** Une image compromise ne peut rien envoyer dehors.
 - **Aucun conteneur n'a accès à l'API Docker.** Traefik lit ses routes dans `dynamic/routes.yml` de `subrosa-proxy`.
 
 # Structure
@@ -93,7 +94,8 @@ subrosa-wrapper/
 │   ├── database/
 │   │   ├── .env
 │   │   └── secrets/              ← mots de passe de la base et de l'API, connexion des migrations
-│   └── api/.env
+│   ├── api/.env
+│   └── app/.env                  ← adresses des serveurs, servies à la version web
 ├── backups/                      ← sauvegardes chiffrées de la base et de env/ (jamais versionnées)
 └── scripts/
     ├── deploy.sh                 ← vérifie, sauvegarde, puis démarre ou met à jour
@@ -105,6 +107,8 @@ subrosa-wrapper/
 ```
 
 La vitrine n'a pas de dossier dans `env/` : elle ne lit aucun `.env` en production.
+
+⚠️ **`env/app/.env` est servi tel quel à tous les navigateurs**, qui le lisent au démarrage de la version web : il ne doit contenir aucun secret. Il est lisible par tous (`644`), parce que nginx le lit avec son propre utilisateur.
 
 Les fichiers de `secrets/` sont lisibles par tous sur la machine, parce que chaque conteneur les lit avec son propre utilisateur : c'est le dossier, en `700`, qui les protège. Ne pas changer ces droits.
 
@@ -207,6 +211,8 @@ Modifier le fichier concerné dans `env/`, puis relancer `./scripts/deploy.sh`.
 
 Les adresses écrites dans `scripts/sync-env.sh` ne servent qu'à la création de `env/` : les changer n'a aucun effet sur un `.env` existant. Un domaine se change dans `dynamic/routes.yml` de `subrosa-proxy`, puis passe par `main`. L'adresse de l'API ou de Floraccess se change aussi dans `env/api/.env` (`BASE_URL`, `AUTH_APP_URL`), et dans `lib/config/app_config.dart` de `subrosa-app` (`fallbackSyncUrl`, `fallbackAuthUrl`) : ce sont les adresses compilées dans les versions publiées par la CI et par F-Droid. L'application lit ces adresses à sa construction : seule une nouvelle version appelle les nouvelles, et les versions déjà installées continuent d'appeler les anciennes.
 
+La version web lit les siennes dans `env/app/.env` (`SYNC_URL`, `AUTH_URL`), à chaque ouverture de la page. `deploy.sh` ne redémarre pas un service dont seul ce fichier a changé : après une modification, lancer `docker compose -p subrosa restart subrosa-app`. Sa `Content-Security-Policy`, dans le `nginx.conf` de `subrosa-app`, n'autorise que les adresses de production : une nouvelle adresse doit d'abord y être ajoutée, puis passer par `main`. Le domaine de la version web elle-même se change aussi dans `CORS_ALLOWED_ORIGINS` de `env/api/.env`, et dans les origines autorisées de Floraccess.
+
 # Revenir en arrière
 
 Pour revenir à une ancienne image, écrire sa version dans un fichier `.env` à la racine de ce dépôt (il n'est pas versionné), puis relancer `./scripts/deploy.sh` :
@@ -215,6 +221,7 @@ Pour revenir à une ancienne image, écrire sa version dans un fichier `.env` à
 MIGRATIONS_VERSION=1.0.0
 API_VERSION=1.0.0
 VITRINE_VERSION=1.0.0
+APP_VERSION=1.0.0
 ```
 
 Seules les lignes utiles sont nécessaires. Supprimer la ligne pour revenir à la dernière release.
@@ -398,6 +405,9 @@ Les sauvegardes sont chiffrées aussi en local : `age` et une clé publique dans
 
 - API : <http://localhost:26102>
 - Site vitrine : <http://localhost:26104>
+- Version web : <http://localhost:26103>
+
+La version web appelle les serveurs écrits dans `env/app/.env`, ceux de production après `sync-env.sh`. Pour l'essai, y mettre `SYNC_URL=http://localhost:26102` et `AUTH_URL=http://localhost:26001` avant de lancer `./scripts/deploy.sh`, ou ensuite avec `docker compose -p subrosa restart subrosa-app`. Le Floraccess local doit aussi autoriser l'origine `http://localhost:26103`.
 
 La version de développement de l'application (`subrosa-app`, avec les adresses de son `.env.example`) appelle déjà cette API.
 
